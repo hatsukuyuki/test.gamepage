@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#17251e">
+  <meta name="description" content="循著十二月令花，遇見十二位花精。">
+  <title>月令花精｜十二月令花圖鑑</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;500;600;700&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/flower-atmosphere.css">
+  <link rel="stylesheet" href="css/intro.css">
+  <link rel="stylesheet" href="css/carousel.css">
+  <link rel="stylesheet" href="css/card.css">
+  <link rel="stylesheet" href="css/animation.css">
+  <link rel="stylesheet" href="css/character.css">
+  <link rel="stylesheet" href="css/cursor.css">
+  <link rel="stylesheet" href="css/responsive.css">
+  <link rel="stylesheet" href="css/flower-theme.css">
+</head>
+<body>
+  <div class="site-noise" aria-hidden="true"></div>
+
+  <!-- 月令花園氛圍層：墨綠夜色、淡金花粉與緩緩飄落的花瓣。 -->
+  <div class="flower-atmosphere" aria-hidden="true">
+    <div class="flower-atmosphere__depth"></div>
+    <div class="flower-atmosphere__moonwash"></div>
+    <div class="flower-atmosphere__vines"></div>
+    <div class="flower-atmosphere__grain"></div>
+    <div class="ambient-petals" id="ambientPetals"></div>
+  </div>
+
+  <!-- 入口主視覺：整個畫面皆可點擊，不使用實體按鈕 -->
+  <section class="intro" id="intro" aria-label="點擊任意位置進入月令花精圖鑑" role="button" tabindex="0" aria-keyshortcuts="Enter Space">
+    <div class="intro__art" aria-hidden="true"></div>
+    <div class="intro__vignette" aria-hidden="true"></div>
+    <div class="intro__content">
+      <p class="intro__eyebrow">THE TWELVE MONTH BLOOMS</p>
+      <h1 class="intro__title">月令花精</h1>
+      <p class="intro__subtitle">循著十二月令，與花相逢</p>
+      <span class="intro__hint">FOLLOW THE BLOOM TO ENTER</span>
+    </div>
+    <span class="intro__ornament intro__ornament--one" aria-hidden="true">❀</span>
+    <span class="intro__ornament intro__ornament--two" aria-hidden="true">❀</span>
+  </section>
+
+  <main class="experience" id="experience" aria-hidden="true">
+    <header class="site-header">
+      <div class="site-header__brand">
+        <span class="brand-mark" aria-hidden="true">❀</span>
+        <span>月令花精</span>
+      </div>
+      <div class="site-header__meta">THE FLORAL CALENDAR <span>／</span> 十二月令</div>
+    </header>
+
+    <section class="carousel-section" id="carouselSection" aria-label="十二月令花精卡片輪播">
+      <div class="section-heading">
+        <p class="section-heading__eyebrow">THE TWELVE MONTH BLOOMS</p>
+        <h2>尋訪十二月令花精</h2>
+        <p class="section-heading__hint" id="carouselHint">點擊花箋移至中央；再次點擊花精卡片，翻開她的故事</p>
+      </div>
+
+      <div class="carousel-stage" id="carouselStage">
+        <div class="stage-glow" aria-hidden="true"></div>
+        <div class="stage-orbit stage-orbit--outer" aria-hidden="true"></div>
+        <div class="stage-orbit stage-orbit--inner" aria-hidden="true"></div>
+        <div class="stage-caption" aria-hidden="true">
+          <span class="stage-caption__line"></span>
+          <span>TWELVE BLOOMS</span>
+        </div>
+        <div class="card-field" id="cardField" aria-label="角色卡片"></div>
+        <div class="stage-index" id="stageIndex" aria-live="polite"><span>正月</span><i></i><small>梅花</small></div>
+      </div>
+    </section>
+
+    <section class="character-section" id="characterSection" aria-live="polite" aria-hidden="true">
+      <div class="character-section__topline">
+        <span class="character-section__eyebrow">FLOWER SPIRIT PROFILE</span>
+        <span class="character-section__instruction">點擊中央花精卡片返回月令輪播</span>
+      </div>
+      <div class="character-layout" id="characterLayout">
+        <div class="character-art-wrap">
+          <div class="character-art-halo" aria-hidden="true"></div>
+          <img class="character-art" id="characterArt" src="assets/images/characters/character-01.svg" alt="角色立繪">
+          <span class="character-art-index" id="characterArtIndex">正月 / 梅花</span>
+        </div>
+        <article class="character-copy">
+          <p class="character-copy__eyebrow" id="characterRole">THE PLUM BLOSSOM SPIRIT</p>
+          <h2 class="character-name" id="characterName">梅花</h2>
+          <p class="character-flower-line" id="characterFlowerLine">正月・梅花</p>
+          <p class="character-tagline" id="characterTagline">「寒意未盡時，第一縷花香已替春天抵達。」</p>
+          <div class="character-divider"><span></span><i>❀</i><span></span></div>
+          <p class="character-intro" id="characterIntro"></p>
+          <div class="character-facts">
+            <div class="character-fact"><span>花精月令</span><strong id="characterIdentity"></strong></div>
+            <div class="character-fact"><span>花期意象</span><strong id="characterPersonality"></strong></div>
+            <div class="character-fact"><span>花語意象</span><strong id="characterSymbol"></strong></div>
+          </div>
+          <div class="character-story-block">
+            <p class="character-story-block__label">BLOOM LEGEND</p>
+            <h3>花精紀事</h3>
+            <p id="characterStory"></p>
+          </div>
+          <div class="character-story-block character-story-block--last">
+            <p class="character-story-block__label">BOTANICAL NOTES</p>
+            <h3>花卉誌</h3>
+            <p id="characterNotes"></p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <footer class="site-footer"><span>THE TWELVE MONTH BLOOMS</span><span>❀</span><span>IN FULL BLOOM</span></footer>
+  </main>
+
+  <div class="cursor-layer" id="cursorLayer" aria-hidden="true"></div>
+  <!-- 使用單檔 classic bundle：支援 GitHub Pages，也避免直接開啟本機 index.html 時 ES Module 被 file:// 阻擋。 -->
+  <script defer src="js/app.bundle.js"></script>
+</body>
+</html>
