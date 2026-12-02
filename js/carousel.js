@@ -74,125 +74,215 @@ function catmullRomValue(p0, p1, p2, p3, t) {
 
 // 取得月牙軌跡上任意偏移量的位置。超出最外側卡位時沿切線自然延伸，
 // 讓離場卡片可以繼續走弧線淡出，而不是從一個卡位直線切到另一個卡位。
+// 完整月軌的 12 個控制點。可見卡片仍只使用原本的新月形卡位，
+// 另外的控制點只供卡片切換時繞過「滿月」另一側使用，不會增加可見卡片。
+// 桌面控制點依 offset -2 至 +9 排列；-2 至 +2 完全保留 V8 原始卡位。
+const DESKTOP_ORBIT_NODES = [
+  { x: 24, y: 19, scale: .68 }, // -2：月牙最上方
+  { x: 31, y: 47, scale: .86 }, // -1
+  { x: 47, y: 63, scale: 1.00 }, // 0：中央
+  { x: 64, y: 65, scale: .82 }, // +1
+  { x: 78, y: 59, scale: .66 }, // +2：月牙右側
+  { x: 85, y: 46, scale: .59 }, // +3：右側外緣
+  { x: 86, y: 31, scale: .55 }, // +4
+  { x: 78, y: 17, scale: .52 }, // +5
+  { x: 64, y: 8, scale: .50 },  // +6：滿月上方
+  { x: 48, y: 6, scale: .50 },  // +7
+  { x: 34, y: 9, scale: .54 },  // +8
+  { x: 16, y: 11, scale: .61 }  // +9：回到月牙上端前
+];
+
+// 手機版保留 V8 原本三張可見卡位；其餘控制點只構成隱藏的完整月軌。
+// 控制點依 offset -1 至 +10 排列。
+const MOBILE_ORBIT_NODES = [
+  { x: 14, y: 32, scale: .82 }, // -1：月牙上端
+  { x: 50, y: 61, scale: 1.00 }, // 0：中央
+  { x: 86, y: 85, scale: .80 }, // +1：月牙右下
+  { x: 92, y: 69, scale: .70 }, // +2：右側外緣
+  { x: 91, y: 51, scale: .62 }, // +3
+  { x: 83, y: 33, scale: .56 }, // +4
+  { x: 71, y: 18, scale: .52 }, // +5
+  { x: 56, y: 8, scale: .50 },  // +6：滿月上方
+  { x: 40, y: 8, scale: .51 },  // +7
+  { x: 26, y: 14, scale: .56 }, // +8
+  { x: 16, y: 23, scale: .65 }, // +9
+  { x: 8, y: 18, scale: .74 }   // +10
+];
+
+// 依裝置取得完整軌道與其第一個 offset。
+function getOrbitConfig() {
+  const mobile = window.matchMedia('(max-width: 760px)').matches;
+  return mobile
+    ? { nodes: MOBILE_ORBIT_NODES, firstOffset: -1 }
+    : { nodes: DESKTOP_ORBIT_NODES, firstOffset: -2 };
+}
+
+// 將任意 offset 轉成 12 個控制點中的循環位置，再以週期 Catmull-Rom
+// 插值。這樣卡片從新月可見弧線離場後，會自然接到滿月的上半圈，
+// 而不是在月牙端點沿切線直線飛走。
 function getArcPositionAtOffset(offset) {
-  const radius = getVisibleRadius();
-  const nodes = [];
-  for (let value = -radius; value <= radius; value += 1) nodes.push(getArcPosition(value));
-
-  if (offset < -radius) {
-    const first = nodes[0];
-    const next = nodes[1];
-    const distance = offset + radius;
-    return {
-      x: first.x + distance * (next.x - first.x),
-      y: first.y + distance * (next.y - first.y),
-      scale: Math.max(.42, first.scale + distance * (next.scale - first.scale) * .42)
-    };
-  }
-  if (offset > radius) {
-    const last = nodes[nodes.length - 1];
-    const previous = nodes[nodes.length - 2];
-    const distance = offset - radius;
-    return {
-      x: last.x + distance * (last.x - previous.x),
-      y: last.y + distance * (last.y - previous.y),
-      scale: Math.max(.42, last.scale + distance * (last.scale - previous.scale) * .42)
-    };
-  }
-
-  const shifted = offset + radius;
-  const segment = Math.min(nodes.length - 2, Math.floor(shifted));
-  const t = shifted - segment;
-  const p0 = nodes[Math.max(0, segment - 1)];
-  const p1 = nodes[segment];
-  const p2 = nodes[segment + 1];
-  const p3 = nodes[Math.min(nodes.length - 1, segment + 2)];
+  const { nodes, firstOffset } = getOrbitConfig();
+  const count = nodes.length;
+  const wrapped = ((offset - firstOffset) % count + count) % count;
+  const segment = Math.floor(wrapped);
+  const t = wrapped - segment;
+  const p0 = nodes[(segment - 1 + count) % count];
+  const p1 = nodes[segment % count];
+  const p2 = nodes[(segment + 1) % count];
+  const p3 = nodes[(segment + 2) % count];
   const point = catmullRom(p0, p1, p2, p3, t);
   return {
     x: point.x,
     y: point.y,
-    scale: catmullRomValue(p0.scale, p1.scale, p2.scale, p3.scale, t)
+    scale: Math.max(.42, catmullRomValue(p0.scale, p1.scale, p2.scale, p3.scale, t))
   };
 }
 
 // 建立卡片切換的弧線影格。離開可視範圍的卡片沿弧線向外走，並同步淡出；
 // 新進入可視範圍的卡片則從弧線外側淡入，讓整體輪播不會像位置瞬間交換。
-function buildCarouselMotion(fromOffset, toOffset, fromOpacity, toOpacity) {
+function buildCarouselMotion(fromOffset, toOffset, fromOpacity, toOpacity, stageWidth, stageHeight) {
   const distance = Math.abs(toOffset - fromOffset);
-  const samples = Math.max(18, Math.ceil(distance * 24));
-  const keyframes = [];
+  const samples = Math.max(48, Math.ceil(distance * 64));
+  const points = [];
+  const distances = [0];
+  let totalLength = 0;
 
   for (let index = 0; index <= samples; index += 1) {
     const progress = index / samples;
-    const offset = fromOffset + (toOffset - fromOffset) * progress;
-    const point = getArcPositionAtOffset(offset);
+    const point = getArcPositionAtOffset(fromOffset + (toOffset - fromOffset) * progress);
+    points.push({ ...point });
+    if (index > 0) {
+      const previous = points[index - 1];
+      const dx = (point.x - previous.x) * stageWidth / 100;
+      const dy = (point.y - previous.y) * stageHeight / 100;
+      totalLength += Math.hypot(dx, dy);
+      distances.push(totalLength);
+    }
+  }
+
+  return points.map((point, index) => {
+    // 以實際像素路徑長度作為動畫時間軸，卡片沿曲線移動時速度較均勻。
+    const progress = totalLength > 0
+      ? distances[index] / totalLength
+      : index / Math.max(1, points.length - 1);
     const fadeProgress = progress * progress * (3 - 2 * progress);
     const opacity = fromOpacity + (toOpacity - fromOpacity) * fadeProgress;
     const blur = (1 - Math.min(1, opacity)) * 2.6;
-    keyframes.push({
+    return {
       left: `${point.x}%`,
       top: `${point.y}%`,
       transform: `translate(-50%, -50%) scale(${point.scale})`,
       opacity: Math.max(0, Math.min(1, opacity)),
       filter: `blur(${blur.toFixed(2)}px)`,
       offset: progress
-    });
-  }
-  return keyframes;
+    };
+  });
 }
 
-// 將收納路徑沿著 V8 原本的月牙卡位做高密度曲線取樣。
-// 注意：這裡只控制「收納動畫」，不會改動 getArcPosition() 的五個原始卡位。
-// 方向固定為右側 +2 → +1 → 中央 0 → 左側 -1 → 最上端 -2。
-function buildCollectionPath(points, startIndex, startScale, stageWidth, stageHeight, endScale = 0.42) {
-  const densePoints = [];
-  const lastIndex = points.length - 1;
-  const samplesPerSegment = 48;
-
-  for (let segment = startIndex; segment < lastIndex; segment += 1) {
-    const p0 = points[Math.max(0, segment - 1)];
-    const p1 = points[segment];
-    const p2 = points[segment + 1];
-    const p3 = points[Math.min(lastIndex, segment + 2)];
-
-    for (let sample = 0; sample < samplesPerSegment; sample += 1) {
-      const t = sample / samplesPerSegment;
-      const position = catmullRom(p0, p1, p2, p3, t);
-      const scale = catmullRomValue(p0.scale, p1.scale, p2.scale, p3.scale, t);
-      densePoints.push({ x: position.x, y: position.y, scale });
-    }
-  }
-  densePoints.push({ x: points[lastIndex].x, y: points[lastIndex].y, scale: points[lastIndex].scale });
-
-  // 以實際舞台像素計算路徑長度，避免寬螢幕與手機的速度感不同。
+// 收納路徑延伸使用下方完整月軌，保留月牙可見卡位，只補足隱藏的滿月路段。
+// 沿完整月軌建立收納影格。startOffset / endOffset 可以跨過月牙端點，
+// 所以其餘卡片可沿可見的新月弧線收進最上端；最上端卡片也能繼續繞過
+// 滿月上半圈後淡出。以實際像素路徑長度設定 keyframe offset，讓速度更均勻。
+function buildCollectionPath(startOffset, endOffset, stageWidth, stageHeight, startScale, endScale = .34) {
+  const delta = endOffset - startOffset;
+  const samples = Math.max(64, Math.ceil(Math.abs(delta) * 52));
+  const points = [];
   let totalLength = 0;
   const distances = [0];
-  for (let index = 1; index < densePoints.length; index += 1) {
-    const dx = (densePoints[index].x - densePoints[index - 1].x) * stageWidth / 100;
-    const dy = (densePoints[index].y - densePoints[index - 1].y) * stageHeight / 100;
-    totalLength += Math.hypot(dx, dy);
-    distances.push(totalLength);
+
+  for (let index = 0; index <= samples; index += 1) {
+    const progress = index / samples;
+    const point = getArcPositionAtOffset(startOffset + delta * progress);
+    points.push({ ...point, progress });
+    if (index > 0) {
+      const previous = points[index - 1];
+      const dx = (point.x - previous.x) * stageWidth / 100;
+      const dy = (point.y - previous.y) * stageHeight / 100;
+      totalLength += Math.hypot(dx, dy);
+      distances.push(totalLength);
+    }
   }
 
-  const keyframes = densePoints.map((point, index) => {
+  const keyframes = points.map((point, index) => {
     const progress = totalLength > 0
       ? distances[index] / totalLength
-      : index / Math.max(1, densePoints.length - 1);
+      : index / Math.max(1, points.length - 1);
     const eased = progress * progress * (3 - 2 * progress);
     const scale = startScale + (endScale - startScale) * eased;
-
     return {
       left: `${point.x}%`,
       top: `${point.y}%`,
       transform: `translate(-50%, -50%) scale(${scale})`,
-      // 從離開原卡位開始逐漸淡出，抵達最上方收納點時 alpha 必定為 0。
-      opacity: Math.max(0, 1 - progress),
-      filter: `blur(${(progress * 2.8).toFixed(2)}px)`,
+      // 移動途中逐漸淡出；抵達終點時 opacity = 0。
+      opacity: Math.max(0, 1 - Math.pow(progress, 1.08)),
+      filter: `blur(${(progress * 3.2).toFixed(2)}px)`,
       offset: progress
     };
   });
 
   return { keyframes, length: totalLength };
+}
+
+// 依照 keyframe 的實際 offset 取樣，讓不支援 Web Animations API 的瀏覽器
+// 也能沿著等距弧線移動，不會因為影格參數不均而忽快忽慢。
+function sampleMotionFrame(keyframes, progress) {
+  if (progress <= keyframes[0].offset) return keyframes[0];
+  if (progress >= keyframes[keyframes.length - 1].offset) return keyframes[keyframes.length - 1];
+
+  let upperIndex = keyframes.findIndex((frame) => frame.offset >= progress);
+  if (upperIndex < 1) upperIndex = 1;
+  const a = keyframes[upperIndex - 1];
+  const b = keyframes[upperIndex];
+  const span = Math.max(.000001, b.offset - a.offset);
+  const t = (progress - a.offset) / span;
+  const lerp = (start, end) => Number(start) + (Number(end) - Number(start)) * t;
+  const aScale = Number(a.transform.match(/scale\(([-0-9.]+)\)/)?.[1] || 1);
+  const bScale = Number(b.transform.match(/scale\(([-0-9.]+)\)/)?.[1] || 1);
+  const aBlur = Number(a.filter.match(/blur\(([-0-9.]+)px\)/)?.[1] || 0);
+  const bBlur = Number(b.filter.match(/blur\(([-0-9.]+)px\)/)?.[1] || 0);
+
+  return {
+    left: `${lerp(parseFloat(a.left), parseFloat(b.left))}%`,
+    top: `${lerp(parseFloat(a.top), parseFloat(b.top))}%`,
+    transform: `translate(-50%, -50%) scale(${lerp(aScale, bScale)})`,
+    opacity: lerp(a.opacity, b.opacity),
+    filter: `blur(${lerp(aBlur, bBlur)}px)`
+  };
+}
+
+// 共用弧線動畫執行器。Safari 支援 Web Animations API 時使用原生動畫；
+// 舊版或不支援時，以 requestAnimationFrame 播放同一組曲線影格。
+function playPathAnimation(card, keyframes, duration, delay = 0) {
+  if (typeof card.animate === 'function') {
+    const animation = card.animate(keyframes, {
+      duration,
+      delay,
+      easing: 'linear',
+      fill: 'forwards'
+    });
+    return animation.finished.catch(() => {});
+  }
+
+  const startedAt = performance.now() + delay;
+  return new Promise((resolve) => {
+    const tick = (now) => {
+      const elapsed = now - startedAt;
+      if (elapsed < 0) {
+        requestAnimationFrame(tick);
+        return;
+      }
+      const progress = Math.min(1, elapsed / duration);
+      const frame = sampleMotionFrame(keyframes, progress);
+      card.style.left = frame.left;
+      card.style.top = frame.top;
+      card.style.transform = frame.transform;
+      card.style.opacity = String(frame.opacity);
+      card.style.filter = frame.filter;
+      if (progress < 1) requestAnimationFrame(tick);
+      else resolve();
+    };
+    requestAnimationFrame(tick);
+  });
 }
 
 export function initCarousel() {
@@ -250,13 +340,14 @@ export function initCarousel() {
     hint.textContent = '點擊花箋移至中央；再次點擊花精卡片，翻開她的故事';
   }
 
-  // 卡片切換不直接交換 left/top，而是沿著月牙曲線走到下一個卡位。
-  // 任何離開五張可視卡片範圍的卡片，都會沿曲線繼續移動並同步淡出。
+  // 卡片切換不直接交換 left/top，而是沿著新月可見弧線與隱藏的滿月上半軌道連續移動。
+  // 離開可視範圍的卡片會沿完整軌道淡出，新進入卡片則從另一側沿弧線淡入。
   async function transitionCarousel(nextIndex) {
     if (switching || animating || !expanded || nextIndex === activeIndex) return;
 
     const previousActiveIndex = activeIndex;
     const radius = getVisibleRadius();
+    const stageRect = stage.getBoundingClientRect();
     const animations = [];
 
     // 先記錄新舊索引偏移，避免更新 activeIndex 後失去原本的弧線位置。
@@ -307,7 +398,9 @@ export function initCarousel() {
       const distance = Math.abs(endOffset - startOffset);
       // 至少略長於卡片翻面時間，避免動畫剛結束時正面仍未完全顯示。
       const duration = Math.max(840, Math.min(1160, 630 + distance * 220));
-      const keyframes = buildCarouselMotion(startOffset, endOffset, startOpacity, endOpacity);
+      const keyframes = buildCarouselMotion(
+        startOffset, endOffset, startOpacity, endOpacity, stageRect.width, stageRect.height
+      );
 
       if (typeof card.animate === 'function') {
         const animation = card.animate(keyframes, {
@@ -323,8 +416,7 @@ export function initCarousel() {
         const fallback = new Promise((resolve) => {
           const tick = (now) => {
             const progress = Math.min(1, (now - startedAt) / duration);
-            const frameIndex = Math.min(keyframes.length - 1, Math.round(progress * (keyframes.length - 1)));
-            const frame = keyframes[frameIndex];
+            const frame = sampleMotionFrame(keyframes, progress);
             card.style.left = frame.left;
             card.style.top = frame.top;
             card.style.transform = frame.transform;
@@ -402,18 +494,10 @@ export function initCarousel() {
 
     const selected = cards[selectedIndex];
     const others = cards.filter((card) => card !== selected && !card.classList.contains('is-hidden'));
-    const originalPositions = new Map();
     const stageRect = stage.getBoundingClientRect();
 
-    // 先記錄所有目前可見卡片的實際畫面位置，避免動畫開始時發生跳位。
-    cards.forEach((card) => {
-      const rect = card.getBoundingClientRect();
-      originalPositions.set(card, {
-        x: ((rect.left + rect.width / 2 - stageRect.left) / stageRect.width) * 100,
-        y: ((rect.top + rect.height / 2 - stageRect.top) / stageRect.height) * 100
-      });
-      card.classList.add('is-entering');
-    });
+    // 保留目前的卡片視覺狀態，確保收納動畫從原卡位自然接續。
+    cards.forEach((card) => card.classList.add('is-entering'));
 
     // 主卡片先移到中央並放大，層級高於其他收納中的卡片。
     selected.classList.add('is-selected', 'is-front');
@@ -431,156 +515,79 @@ export function initCarousel() {
     await wait(760);
 
     const radius = getVisibleRadius();
-    // 桌面路徑：+2 → +1 → 0 → -1 → -2；手機路徑：+1 → 0 → -1。
-    // 最後一個控制點就是草圖箭頭指向的「最上面那張卡片」位置。
-    const pathOffsets = Array.from({ length: radius * 2 + 1 }, (_, index) => radius - index);
-    const pathPoints = pathOffsets.map((offset) => ({ ...getArcPosition(offset) }));
-
-    // 以 DOM 實際位置覆蓋控制點，確保起點與目前畫面完全接合。
-    pathOffsets.forEach((offset, pointIndex) => {
-      const matchingCard = cards.find((card) =>
-        getCircularOffset(Number(card.dataset.index), selectedIndex, characters.length) === offset
-      );
-      if (matchingCard && originalPositions.has(matchingCard)) {
-        pathPoints[pointIndex] = { ...pathPoints[pointIndex], ...originalPositions.get(matchingCard) };
-      }
-    });
-
+    // 收納方向仍沿 V8 月牙可見弧線：桌面 +2 → +1 → 0 → -1 → -2；手機 +1 → 0 → -1。
+    // 所有卡片的共同收納點是原本月牙最上方卡片的位置（offset = -radius）。
     const anchorOffset = -radius;
-    const anchorIndex = pathOffsets.length - 1;
     const anchorCard = cards.find((card) =>
       getCircularOffset(Number(card.dataset.index), selectedIndex, characters.length) === anchorOffset
     );
-
-    // 建立每張卡片的同一條月牙曲線切片。
-    // 不是各自朝終點拉直線，而是從自己的原始卡位沿同一方向逐段走到最上方卡位。
     const stageWidth = stageRect.width;
     const stageHeight = stageRect.height;
+
     const movementItems = others
       .filter((card) => card !== anchorCard)
       .map((card) => {
         const offset = getCircularOffset(Number(card.dataset.index), selectedIndex, characters.length);
-        const pathIndex = pathOffsets.indexOf(offset);
-        if (pathIndex < 0 || pathIndex >= anchorIndex) return null;
-
-        const startScale = pathPoints[pathIndex].scale ?? getArcPosition(offset).scale;
-        const path = buildCollectionPath(pathPoints, pathIndex, startScale, stageWidth, stageHeight);
-        // 路徑越長，移動時間越長；統一使用像素速度，保持弧線運動自然。
-        const duration = Math.max(480, Math.min(1320, Math.round(path.length * 1.12)));
-        return { card, path, pathIndex, duration };
+        if (offset < anchorOffset || offset > radius) return null;
+        const startScale = getArcPositionAtOffset(offset).scale;
+        const path = buildCollectionPath(offset, anchorOffset, stageWidth, stageHeight, startScale, .34);
+        // 路徑越長，時間越長；速度依像素路徑長度估算，避免各卡片忽快忽慢。
+        const duration = Math.max(620, Math.min(1480, Math.round(path.length * 1.08)));
+        return { card, path, offset, duration };
       })
       .filter(Boolean)
-      .sort((a, b) => a.pathIndex - b.pathIndex);
+      // 右側最遠的卡片先開始，其餘依月牙方向依序跟上。
+      .sort((a, b) => b.offset - a.offset);
 
     const longestDuration = Math.max(720, ...movementItems.map((item) => item.duration));
-    // 讓卡片像沿著月牙軌道依序追隨：右側長路徑先出發，靠近頂端的卡片稍後跟上，
-    // 各卡片抵達頂端的時間只略微錯開，形成連續的旋轉收納，而不是同時直線聚攏。
-    const arrivalGap = window.matchMedia('(max-width: 760px)').matches ? 58 : 72;
+    const arrivalGap = window.matchMedia('(max-width: 760px)').matches ? 64 : 82;
     movementItems.forEach((item, order) => {
       item.delay = Math.max(0, longestDuration - item.duration) + order * arrivalGap;
-      // 所有收納卡片都在選中主卡之下；越靠近收納點的卡片疊放層級略高。
-      item.card.style.zIndex = String(24 + item.pathIndex);
+      // 所有收納卡片都在被選中的主卡片下層。
+      item.card.style.zIndex = String(24 + order);
       item.card.style.visibility = 'visible';
     });
 
-    const totalCollectionDuration = Math.max(
-      760,
-      ...movementItems.map((item) => item.delay + item.duration)
+    // 其他卡片依序沿新月可見弧線收納到最上方卡位；動畫途中同步淡出。
+    const movementPromises = movementItems.map(({ card, path, duration, delay }) =>
+      playPathAnimation(card, path.keyframes, duration, delay)
     );
+    await Promise.all(movementPromises);
 
-    // 最上方原有卡片就是匯聚位置。它留在原位，邊等待其他卡片沿弧線到來，邊同步縮小淡出。
-    // 因此所有卡片都以同一個位置為終點，最後整疊一起消失。
-    let anchorPromise = Promise.resolve();
-    if (anchorCard && anchorCard !== selected) {
-      const anchorPosition = pathPoints[anchorIndex];
-      const anchorScale = anchorPosition.scale ?? getArcPosition(anchorOffset).scale;
-      anchorCard.style.zIndex = '12';
-      anchorCard.style.visibility = 'visible';
-
-      if (typeof anchorCard.animate === 'function') {
-        const anchorAnimation = anchorCard.animate([
-          {
-            left: `${anchorPosition.x}%`,
-            top: `${anchorPosition.y}%`,
-            transform: `translate(-50%, -50%) scale(${anchorScale})`,
-            opacity: 1,
-            filter: 'blur(0px)',
-            offset: 0
-          },
-          {
-            left: `${anchorPosition.x}%`,
-            top: `${anchorPosition.y}%`,
-            transform: 'translate(-50%, -50%) scale(.72)',
-            opacity: .48,
-            filter: 'blur(1.2px)',
-            offset: .68
-          },
-          {
-            left: `${anchorPosition.x}%`,
-            top: `${anchorPosition.y}%`,
-            transform: 'translate(-50%, -50%) scale(.34)',
-            opacity: 0,
-            filter: 'blur(3px)',
-            offset: 1
-          }
-        ], { duration: totalCollectionDuration, easing: 'linear', fill: 'forwards' });
-        anchorPromise = anchorAnimation.finished.catch(() => {});
-      } else {
-        const startedAt = performance.now();
-        anchorPromise = new Promise((resolve) => {
-          const tick = (now) => {
-            const progress = Math.min(1, (now - startedAt) / totalCollectionDuration);
-            const eased = progress * progress * (3 - 2 * progress);
-            anchorCard.style.transform = `translate(-50%, -50%) scale(${anchorScale + (.34 - anchorScale) * eased})`;
-            anchorCard.style.opacity = String(1 - progress);
-            anchorCard.style.filter = `blur(${(progress * 3).toFixed(2)}px)`;
-            if (progress < 1) requestAnimationFrame(tick);
-            else resolve();
-          };
-          requestAnimationFrame(tick);
-        });
+    // 先隱藏已沿弧線淡出的卡片，避免它們的 fill 狀態干擾下一段動畫。
+    others.forEach((card) => {
+      if (card !== anchorCard) {
+        card.classList.add('is-gone');
+        card.style.opacity = '0';
+        card.style.visibility = 'hidden';
       }
-    }
-
-    // 每張卡片都沿著同一條月牙曲線切片移動，卡片本身保持直立，不會傾斜或翻轉。
-    const movementPromises = movementItems.map(({ card, path, duration, delay }) => {
-      if (typeof card.animate === 'function') {
-        const animation = card.animate(path.keyframes, {
-          duration,
-          delay,
-          easing: 'linear',
-          fill: 'forwards'
-        });
-        return animation.finished.catch(() => {});
-      }
-
-      // Safari 舊版或不支援 Web Animations API 時，使用 requestAnimationFrame 重播同一條曲線。
-      const startedAt = performance.now() + delay;
-      return new Promise((resolve) => {
-        const tick = (now) => {
-          const elapsed = now - startedAt;
-          if (elapsed < 0) {
-            requestAnimationFrame(tick);
-            return;
-          }
-          const progress = Math.min(1, elapsed / duration);
-          const frameIndex = Math.min(path.keyframes.length - 1,
-            Math.round(progress * (path.keyframes.length - 1)));
-          const frame = path.keyframes[frameIndex];
-          card.style.left = frame.left;
-          card.style.top = frame.top;
-          card.style.transform = frame.transform;
-          card.style.opacity = String(frame.opacity);
-          card.style.filter = frame.filter;
-          if (progress < 1) requestAnimationFrame(tick);
-          else resolve();
-        };
-        requestAnimationFrame(tick);
-      });
     });
 
-    // 每張卡片都在移動途中同步淡出；完成時都已抵達 V8 月牙最上方卡位，透明度為 0。
-    await Promise.all([...movementPromises, anchorPromise]);
+    // 最上方原有卡片不再停在原地直接淡出：
+    // 它會從月牙頂端沿完整月軌的上半圈繼續移動一段，再同步縮小、模糊、淡出。
+    if (anchorCard && anchorCard !== selected) {
+      const anchorStartScale = getArcPositionAtOffset(anchorOffset).scale;
+      const anchorTravel = window.matchMedia('(max-width: 760px)').matches ? 3.4 : 2.8;
+      const anchorEndOffset = anchorOffset - anchorTravel;
+      const anchorPath = buildCollectionPath(
+        anchorOffset,
+        anchorEndOffset,
+        stageWidth,
+        stageHeight,
+        anchorStartScale,
+        .28
+      );
+      const anchorDuration = Math.max(760, Math.min(1320, Math.round(anchorPath.length * 1.18)));
+      // 維持在其餘卡片的同一層級系統中，但永遠低於選中的主卡片（z-index 1000）。
+      anchorCard.style.zIndex = '28';
+      anchorCard.style.visibility = 'visible';
+      anchorCard.style.opacity = '1';
+      await playPathAnimation(anchorCard, anchorPath.keyframes, anchorDuration, 80);
+      anchorCard.classList.add('is-gone');
+      anchorCard.style.opacity = '0';
+      anchorCard.style.visibility = 'hidden';
+    }
+
     others.forEach((card) => {
       card.classList.add('is-gone');
       card.style.opacity = '0';
