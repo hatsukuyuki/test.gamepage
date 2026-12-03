@@ -635,7 +635,7 @@ export function initCarousel() {
       fullOrbitLength += measureOrbitPathLength(from, from - 1, stageWidth, stageHeight);
     }
     const averageStepLength = Math.max(1, fullOrbitLength / total);
-    const stepDuration = 350;
+    const stepDuration = 50;
     const exitSegmentLength = measureOrbitPathLength(
       exitOffset + 1, exitOffset, stageWidth, stageHeight
     );
