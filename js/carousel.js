@@ -654,7 +654,7 @@ export function initCarousel() {
         offset, endOffset, startOpacity, 0,
         stageWidth, stageHeight, fadeStart
       );
-      const duration = Math.max(500, Math.round((pathLength / averageStepLength) * stepDuration));
+      const duration = Math.max(250, Math.round((pathLength / averageStepLength) * stepDuration));
       return { card, keyframes, offset, duration };
     }).sort((a, b) => b.offset - a.offset);
 
